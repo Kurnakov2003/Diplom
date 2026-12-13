@@ -1,0 +1,491 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API for the local log analysis application
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: events
+    description: Parsed log events and statistics
+  - name: logs
+    description: Log file ingestion
+  - name: rules
+    description: Alert rule management
+  - name: notifications
+    description: Alert delivery history
+paths:
+  /analytics:
+    get:
+      operationId: getAnalytics
+      tags: [events]
+      summary: Aggregate all matching events for analytics
+      parameters:
+        - $ref: "#/components/parameters/ReportFrom"
+        - $ref: "#/components/parameters/ReportTo"
+        - $ref: "#/components/parameters/ReportLevel"
+        - $ref: "#/components/parameters/ReportSource"
+        - $ref: "#/components/parameters/ReportSearch"
+      responses:
+        "200":
+          description: Analytics for all matching events, timeline in UTC and top ten sources
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Analytics" }
+        "400":
+          description: Invalid filters or date range
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /reports/export:
+    get:
+      operationId: exportReport
+      tags: [events]
+      summary: Download all matching events as CSV or a standalone HTML analysis
+      parameters:
+        - $ref: "#/components/parameters/ReportFrom"
+        - $ref: "#/components/parameters/ReportTo"
+        - $ref: "#/components/parameters/ReportLevel"
+        - $ref: "#/components/parameters/ReportSource"
+        - $ref: "#/components/parameters/ReportSearch"
+        - in: query
+          name: format
+          required: true
+          schema: { type: string, enum: [csv, html] }
+      responses:
+        "200":
+          description: CSV with every matching event or HTML containing aggregate analysis
+          content:
+            text/csv:
+              schema: { type: string }
+            text/html:
+              schema: { type: string }
+        "400":
+          description: Invalid filters or format
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /events:
+    get:
+      operationId: listEvents
+      tags: [events]
+      summary: Search parsed events
+      parameters:
+        - in: query
+          name: from
+          schema: { type: string, format: date-time }
+        - in: query
+          name: to
+          schema: { type: string, format: date-time }
+        - in: query
+          name: level
+          schema: { $ref: "#/components/schemas/LogLevel" }
+        - in: query
+          name: source
+          schema: { type: string }
+        - in: query
+          name: search
+          schema: { type: string }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Paginated event results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventPage"
+  /events/stats:
+    get:
+      operationId: getEventStats
+      tags: [events]
+      summary: Get event totals and severity breakdown
+      parameters:
+        - in: query
+          name: from
+          schema: { type: string, format: date-time }
+        - in: query
+          name: to
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Event summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventStats"
+  /logs/upload:
+    post:
+      operationId: uploadLog
+      tags: [logs]
+      summary: Upload and parse a log file
+      parameters:
+        - in: query
+          name: fileName
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Ingestion summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestionResult"
+        "400":
+          description: Invalid upload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /rules:
+    get:
+      operationId: listRules
+      tags: [rules]
+      summary: List alert rules
+      responses:
+        "200":
+          description: Alert rules
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AlertRule"
+    post:
+      operationId: createRule
+      tags: [rules]
+      summary: Create an alert rule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertRuleInput"
+      responses:
+        "201":
+          description: Created alert rule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertRule"
+  /rules/{id}:
+    patch:
+      operationId: updateRule
+      tags: [rules]
+      summary: Update an alert rule
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertRuleUpdate"
+      responses:
+        "200":
+          description: Updated alert rule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertRule"
+        "404":
+          description: Rule not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteRule
+      tags: [rules]
+      summary: Delete an alert rule
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "204":
+          description: Rule deleted
+        "404":
+          description: Rule not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /notifications:
+    get:
+      operationId: listNotifications
+      tags: [notifications]
+      summary: List notification delivery history
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Paginated notification history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPage"
+  /notifications/telegram/status:
+    get:
+      operationId: getTelegramStatus
+      tags: [notifications]
+      summary: Get Telegram configuration status
+      responses:
+        "200":
+          description: Configuration status without exposing credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelegramStatus"
+  /notifications/telegram/test:
+    post:
+      operationId: sendTelegramTest
+      tags: [notifications]
+      summary: Send a user-requested Telegram test message
+      responses:
+        "200":
+          description: Test message sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelegramTestResult"
+        "409":
+          description: Telegram is not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Telegram rejected the test message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  parameters:
+    ReportFrom:
+      in: query
+      name: from
+      schema: { type: string, format: date-time }
+    ReportTo:
+      in: query
+      name: to
+      schema: { type: string, format: date-time }
+    ReportLevel:
+      in: query
+      name: level
+      schema: { $ref: "#/components/schemas/LogLevel" }
+    ReportSource:
+      in: query
+      name: source
+      schema: { type: string, maxLength: 500 }
+    ReportSearch:
+      in: query
+      name: search
+      schema: { type: string, maxLength: 1000 }
+  schemas:
+    Analytics:
+      type: object
+      required: [stats, timeline, sources, sourceTotal, granularity, bucketDays, generatedAt]
+      properties:
+        stats: { $ref: "#/components/schemas/EventStats" }
+        timeline:
+          type: array
+          items: { $ref: "#/components/schemas/TimeBucket" }
+        sources:
+          type: array
+          items: { $ref: "#/components/schemas/SourceCount" }
+        sourceTotal: { type: integer }
+        granularity: { type: string, enum: [hour, day] }
+        bucketDays: { type: integer, minimum: 1 }
+        generatedAt: { type: string, format: date-time }
+    TimeBucket:
+      type: object
+      required: [timestamp, count]
+      properties:
+        timestamp: { type: string, format: date-time }
+        count: { type: integer }
+    SourceCount:
+      type: object
+      required: [name, count]
+      properties:
+        name: { type: string }
+        count: { type: integer }
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+    LogLevel:
+      type: string
+      enum: [critical, error, warning, info, debug, unknown]
+    Event:
+      type: object
+      required: [id, timestamp, level, source, message, fileName, lineNumber]
+      properties:
+        id: { type: integer }
+        timestamp: { type: string, format: date-time }
+        level: { $ref: "#/components/schemas/LogLevel" }
+        source: { type: string }
+        message: { type: string }
+        fileName: { type: string }
+        lineNumber: { type: integer }
+    EventPage:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Event" }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+    EventStats:
+      type: object
+      required: [total, critical, error, warning, info, debug, unknown, latestAt]
+      properties:
+        total: { type: integer }
+        critical: { type: integer }
+        error: { type: integer }
+        warning: { type: integer }
+        info: { type: integer }
+        debug: { type: integer }
+        unknown: { type: integer }
+        latestAt: { type: ["string", "null"], format: date-time }
+    ParseIssue:
+      type: object
+      required: [lineNumber, reason]
+      properties:
+        lineNumber: { type: integer }
+        reason: { type: string }
+    IngestionResult:
+      type: object
+      required: [fileName, totalLines, parsedCount, errorCount, alertCount, issues]
+      properties:
+        fileName: { type: string }
+        totalLines: { type: integer }
+        parsedCount: { type: integer }
+        errorCount: { type: integer }
+        alertCount: { type: integer }
+        issues:
+          type: array
+          items: { $ref: "#/components/schemas/ParseIssue" }
+    AlertRule:
+      type: object
+      required:
+        [id, name, enabled, minLevel, sourceContains, messageContains, threshold, windowSeconds, dedupeSeconds, priority]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        enabled: { type: boolean }
+        minLevel: { $ref: "#/components/schemas/LogLevel" }
+        sourceContains: { type: ["string", "null"] }
+        messageContains: { type: ["string", "null"] }
+        threshold: { type: integer, minimum: 1 }
+        windowSeconds: { type: integer, minimum: 1 }
+        dedupeSeconds: { type: integer, minimum: 0 }
+        priority: { type: integer, minimum: 1, maximum: 5 }
+    AlertRuleInput:
+      type: object
+      required: [name, enabled, minLevel, threshold, windowSeconds, dedupeSeconds, priority]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        enabled: { type: boolean }
+        minLevel: { $ref: "#/components/schemas/LogLevel" }
+        sourceContains: { type: ["string", "null"] }
+        messageContains: { type: ["string", "null"] }
+        threshold: { type: integer, minimum: 1, maximum: 100000 }
+        windowSeconds: { type: integer, minimum: 1, maximum: 604800 }
+        dedupeSeconds: { type: integer, minimum: 0, maximum: 604800 }
+        priority: { type: integer, minimum: 1, maximum: 5 }
+    AlertRuleUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        enabled: { type: boolean }
+        minLevel: { $ref: "#/components/schemas/LogLevel" }
+        sourceContains: { type: ["string", "null"] }
+        messageContains: { type: ["string", "null"] }
+        threshold: { type: integer, minimum: 1, maximum: 100000 }
+        windowSeconds: { type: integer, minimum: 1, maximum: 604800 }
+        dedupeSeconds: { type: integer, minimum: 0, maximum: 604800 }
+        priority: { type: integer, minimum: 1, maximum: 5 }
+    Notification:
+      type: object
+      required: [id, ruleName, message, status, eventCount, createdAt, sentAt, error]
+      properties:
+        id: { type: integer }
+        ruleName: { type: string }
+        message: { type: string }
+        status:
+          type: string
+          enum: [queued, sent, failed, skipped]
+        eventCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        sentAt: { type: ["string", "null"], format: date-time }
+        error: { type: ["string", "null"] }
+    NotificationPage:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Notification" }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+    TelegramStatus:
+      type: object
+      required: [configured]
+      properties:
+        configured: { type: boolean }
+    TelegramTestResult:
+      type: object
+      required: [sent]
+      properties:
+        sent: { type: boolean, const: true }
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+
